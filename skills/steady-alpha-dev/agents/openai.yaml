@@ -1,0 +1,4 @@
+interface:
+  display_name: "稳健阿尔法开发"
+  short_description: "持续开发和验证移动端A股短线信号、规则引擎、数据接入与私有发布"
+  default_prompt: "Use $steady-alpha-dev to continue developing and validating the 稳健阿尔法 project."

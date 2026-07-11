@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 
-const title = "稳健阿尔法 · A股散户决策与风控";
-const description = "一个强调仓位纪律、回撤控制、规则化筛选和交易复盘的投资决策辅助工具。";
+const title = "稳健阿尔法 · 2–10交易日短线信号";
+const description = "面向A股持仓与自选股的透明短线信号、卖出纪律、失效价和仓位风险工具。";
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
@@ -14,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title,
     description,
     icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
-    openGraph: { title, description, type: "website", locale: "zh_CN", images: [{ url: image, width: 1200, height: 630, alt: "稳健阿尔法投资决策与风控" }] },
+    openGraph: { title, description, type: "website", locale: "zh_CN", images: [{ url: image, width: 1200, height: 630, alt: "稳健阿尔法短线信号与卖出纪律" }] },
     twitter: { card: "summary_large_image", title, description, images: [image] },
   };
 }

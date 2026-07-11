@@ -3,7 +3,9 @@ interface Fetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
-interface D1Database {}
+interface D1Database {
+  readonly __brand?: "D1Database";
+}
 
 declare module "cloudflare:workers" {
   export const env: {
