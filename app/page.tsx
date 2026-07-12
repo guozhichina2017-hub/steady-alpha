@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import type { MarketBar, MarketRegime, Position, Signal, SignalDirection } from "../lib/types";
 import { buildDemoDataset, calculatePositionSize, detectMarketRegime, parseMarketCsv, scanSignals } from "../lib/signal-engine.mjs";
+import { parsePositionImport } from "../lib/position-import.mjs";
 
 type View = "positions" | "signals" | "watchlist" | "journal" | "settings";
 type SignalTab = "triggers" | "strategies";
@@ -93,6 +94,9 @@ export default function Home() {
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [csvDatasets, setCsvDatasets] = useState<Map<string, MarketBar[]> | null>(null);
   const [csvIssues, setCsvIssues] = useState<{ errors: string[]; warnings: string[]; fileName?: string }>({ errors: [], warnings: [] });
+  const [positionImportText, setPositionImportText] = useState("");
+  const [positionImportErrors, setPositionImportErrors] = useState<string[]>([]);
+  const [positionImportStatus, setPositionImportStatus] = useState("");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -149,6 +153,17 @@ export default function Home() {
     if (!symbol || !name) return;
     const next: Position = { id: `p-${symbol}`, symbol, name, cost: Number(form.get("cost")), quantity: Number(form.get("quantity")), entryDate: String(form.get("entryDate")), stopPrice: Number(form.get("stopPrice")) || undefined };
     setPositions((items) => [next, ...items.filter((item) => item.symbol !== symbol)]); event.currentTarget.reset();
+  }
+
+  function importPositions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = parsePositionImport(positionImportText);
+    setPositionImportErrors(result.errors);
+    setPositionImportStatus("");
+    if (result.errors.length) return;
+    setPositions(result.positions);
+    setPositionImportText("");
+    setPositionImportStatus(`已导入 ${result.positions.length} 项持仓，并替换原有列表`);
   }
 
   function submitWatch(event: FormEvent<HTMLFormElement>) {
@@ -212,6 +227,12 @@ export default function Home() {
     </>}
 
     {view === "positions" && <div className="page-body">
+      <section className="form-card import-card"><h2>批量导入持仓</h2><p>每行依次填写：代码、名称、成本、数量、建仓日期、止损价（可空）。支持逗号或制表符分隔；确认无误后会替换当前持仓。</p><form onSubmit={importPositions}>
+        <label>持仓数据<textarea aria-label="持仓数据" value={positionImportText} onChange={(event) => setPositionImportText(event.target.value)} placeholder={"000725.SZ,京东方A,5.6498,300,2026-07-12\n159740.SZ,恒生科技ETF大成,1.9305,5900,2026-07-12"} rows={5} /></label>
+        {positionImportErrors.length > 0 && <div className="import-errors" role="alert">{positionImportErrors.map((error) => <span key={error}>{error}</span>)}</div>}
+        {positionImportStatus && <div className="import-success" role="status">{positionImportStatus}</div>}
+        <button type="submit">检查并替换持仓</button>
+      </form></section>
       <section className="form-card"><h2>录入持仓</h2><p>数据只保存在当前设备，不会上传。</p><form onSubmit={submitPosition} className="compact-form">
         <label>股票代码<input name="symbol" placeholder="如 600000.SH" required /></label><label>股票名称<input name="name" placeholder="名称" required /></label>
         <div><label>成本价<input name="cost" type="number" min="0.01" step="0.01" required /></label><label>数量<input name="quantity" type="number" min="100" step="100" required /></label></div>
