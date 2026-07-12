@@ -40,5 +40,8 @@ test("包含完整的产品元数据与专属分享图", async () => {
   assert.match(page, /纪律未触发/);
   assert.match(page, /批量导入持仓/);
   assert.match(page, /检查并替换持仓/);
+  assert.match(page, /真实行情已校验/);
+  assert.match(page, /短线观察池/);
+  assert.match(page, /今日持仓卖出计划/);
   assert.doesNotMatch(page, /_sites-preview|SkeletonPreview/);
 });

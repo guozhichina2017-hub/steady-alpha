@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
-import type { MarketBar, MarketRegime, Position, Signal, SignalDirection } from "../lib/types";
-import { buildDemoDataset, calculatePositionSize, detectMarketRegime, parseMarketCsv, scanSignals } from "../lib/signal-engine.mjs";
+import type { MarketBar, MarketCandidate, MarketRegime, Position, PositionPlan, Signal, SignalDirection } from "../lib/types";
+import { buildDemoDataset, buildPositionPlan, calculatePositionSize, detectMarketRegime, parseMarketCsv, scanSignals } from "../lib/signal-engine.mjs";
 import { parsePositionImport } from "../lib/position-import.mjs";
+import { parseLiveSnapshot } from "../lib/live-data.mjs";
 
 type View = "positions" | "signals" | "watchlist" | "journal" | "settings";
 type SignalTab = "triggers" | "strategies";
 type WatchItem = { id: string; symbol: string; name: string };
 type JournalItem = { id: string; date: string; title: string; action: string; note: string; signalId?: string };
 type Settings = { capital: number; riskPerTradePct: number; maxSinglePct: number; maxDrawdownPct: number };
+type LiveSnapshot = { datasets: Map<string, MarketBar[]>; indexBars: MarketBar[]; candidates: MarketCandidate[]; dataAsOf: string; generatedAt: string; providers: string[]; warnings: string[] };
 
 const demo = buildDemoDataset();
 const defaultSettings: Settings = { capital: 200000, riskPerTradePct: 0.5, maxSinglePct: 8, maxDrawdownPct: 12 };
@@ -97,6 +99,9 @@ export default function Home() {
   const [positionImportText, setPositionImportText] = useState("");
   const [positionImportErrors, setPositionImportErrors] = useState<string[]>([]);
   const [positionImportStatus, setPositionImportStatus] = useState("");
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
+  const [liveStatus, setLiveStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [liveIssues, setLiveIssues] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -113,6 +118,32 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    async function loadLiveSnapshot() {
+      setLiveStatus("loading");
+      try {
+        const response = await fetch(new URL("data/market-snapshot.json", window.location.href), { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = parseLiveSnapshot(await response.json());
+        if (!result.valid) throw new Error(result.errors.join("；"));
+        if (!cancelled) {
+          setLiveSnapshot({ datasets: result.datasets, indexBars: result.indexBars, candidates: result.candidates, dataAsOf: result.dataAsOf, generatedAt: result.generatedAt, providers: result.providers, warnings: result.warnings });
+          setLiveIssues(result.warnings);
+          setLiveStatus("ready");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLiveSnapshot(null);
+          setLiveIssues([`真实行情暂不可用：${error instanceof Error ? error.message : "未知错误"}`]);
+          setLiveStatus("error");
+        }
+      }
+    }
+    void loadLiveSnapshot();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
     if (!hydrated) return;
     localStorage.setItem("steady-mobile-positions", JSON.stringify(positions));
     localStorage.setItem("steady-mobile-watchlist", JSON.stringify(watchlist));
@@ -123,8 +154,9 @@ export default function Home() {
     localStorage.setItem("steady-mobile-favorites", JSON.stringify(favoriteIds));
   }, [positions, watchlist, journal, settings, enabledRules, readIds, favoriteIds, hydrated]);
 
-  const dataMap = csvDatasets ?? demo.stocks;
-  const indexBars = csvDatasets?.get("000300.SH") ?? csvDatasets?.get("399300.SZ") ?? demo.indexBars;
+  const dataMap = csvDatasets ?? liveSnapshot?.datasets ?? demo.stocks;
+  const indexBars = csvDatasets?.get("000300.SH") ?? csvDatasets?.get("399300.SZ") ?? liveSnapshot?.indexBars ?? demo.indexBars;
+  const dataMode = csvDatasets ? "CSV真实数据" : liveSnapshot ? `每日真实行情 · ${liveSnapshot.dataAsOf}` : "演示数据";
   const regime = detectMarketRegime(indexBars);
   const regimeInfo = regimeCopy(regime);
   const allSignals = useMemo(() => {
@@ -140,6 +172,8 @@ export default function Home() {
     return signals.filter((signal) => enabledRules.includes(signal.ruleKey)).sort((a, b) => b.score - a.score);
   }, [positions, watchlist, dataMap, regime, enabledRules]);
   const visibleSignals = allSignals.filter((signal) => filter === "all" || signal.direction === filter);
+  const uncoveredPositions = liveSnapshot ? positions.filter((position) => !liveSnapshot.datasets.has(position.symbol)) : [];
+  const positionPlans = useMemo(() => positions.map((position) => buildPositionPlan(dataMap.get(position.symbol) ?? [], position, regime, position.name)).filter((plan): plan is PositionPlan => plan !== null).sort((a, b) => (a.status === b.status ? b.score - a.score : a.status === "triggered" ? -1 : 1)), [positions, dataMap, regime]);
 
   function toggleList(value: string, list: string[], setter: (next: string[]) => void) { setter(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]); }
   function addJournal(signal: Signal) {
@@ -207,8 +241,14 @@ export default function Home() {
     {view === "signals" && <>
       <div className="top-tabs"><button className={signalTab === "triggers" ? "active" : ""} onClick={() => setSignalTab("triggers")}><span>♟</span>触发</button><button className={signalTab === "strategies" ? "active" : ""} onClick={() => setSignalTab("strategies")}><span>☷</span>策略</button></div>
       {signalTab === "triggers" ? <div className="signal-screen">
-        <div className="scan-banner"><span>ⓘ</span><b>本次扫描触发 {allSignals.length} 条信号</b><small>{csvDatasets ? "CSV真实数据" : "演示数据"}</small></div>
+        <div className="scan-banner"><span>ⓘ</span><b>本次扫描触发 {allSignals.length} 条信号</b><small>{dataMode}</small></div>
+        <div className={`live-data-strip ${liveStatus}`}><div><b>{liveStatus === "ready" ? "真实行情已校验" : liveStatus === "loading" ? "正在读取每日行情" : "已停止真实信号"}</b><small>{liveSnapshot ? `来源 ${liveSnapshot.providers.join("+") || "公开源"} · 截止 ${liveSnapshot.dataAsOf}` : "数据异常时自动退回演示模式，不产生真实建议"}</small></div><span>{liveStatus === "ready" ? "✓" : liveStatus === "loading" ? "…" : "!"}</span></div>
+        {(liveIssues.length > 0 || uncoveredPositions.length > 0) && <div className="data-warning"><b>数据提示</b>{liveIssues.slice(0, 2).map((issue) => <span key={issue}>{issue}</span>)}{uncoveredPositions.length > 0 && <span>{uncoveredPositions.map((item) => item.name).join("、")} 暂无足够行情，不生成信号</span>}</div>}
         <div className={`market-regime ${regimeInfo.tone}`}><span>市场状态 · {regimeInfo.label}</span><p>{regimeInfo.text}</p></div>
+        {liveSnapshot && <section className="position-plan-list"><div className="candidate-heading"><div><b>今日持仓卖出计划</b><small>逐项给出收盘触发条件，不做盘中自动交易</small></div><span>{positionPlans.length}/{positions.length}</span></div>
+          {!positionPlans.length ? <div className="candidate-empty">当前持仓尚无足够真实日线，暂不生成卖出计划。</div> : positionPlans.map((plan) => <article className={`position-plan ${plan.status}`} key={plan.id}><div><b>{plan.name}</b><small>{plan.symbol} · {plan.status === "triggered" ? plan.ruleName : "纪律未触发"}</small></div><em>{plan.status === "triggered" ? directionLabel(plan.direction) : "持有"}</em><p>{plan.action}</p><span>减仓观察线 {plan.reducePrice.toFixed(2)}　退出线 {plan.exitPrice.toFixed(2)}</span><small>数据截止 {plan.dataAsOf} · {plan.evidence.slice(0, 2).join("；")}</small></article>)}</section>}
+        {liveSnapshot && <section className="candidate-pool"><div className="candidate-heading"><div><b>短线观察池</b><small>全市场活跃池筛选 · 2–10交易日</small></div><span>{liveSnapshot.candidates.length}只</span></div>
+          {!liveSnapshot.candidates.length ? <div className="candidate-empty">今日没有通过市场过滤和双重证据的进攻候选。</div> : liveSnapshot.candidates.slice(0, 5).map((candidate) => <article className="candidate-row" key={`${candidate.symbol}-${candidate.ruleKey}`}><div><b>{candidate.name}</b><small>{candidate.symbol} · {candidate.ruleName}</small></div><em>{candidate.score}分</em><p>{candidate.evidence.slice(0, 2).join("；")}</p><span>观察 {candidate.triggerPrice.toFixed(2)} · 失效 {candidate.invalidPrice.toFixed(2)}</span></article>)}</section>}
         <div className="filter-row">{filterOptions.map((item) => <button key={item.key} className={filter === item.key ? "active" : ""} onClick={() => setFilter(item.key)}>{item.label}</button>)}</div>
         {!visibleSignals.length ? <div className="no-signal"><span>✓</span><b>纪律未触发</b><p>当前筛选条件下没有满足至少两项证据的信号。没有信号也是一种结果。</p></div> : groupOrder.map((group) => {
           const groupSignals = visibleSignals.filter((signal) => signal.group === group); if (!groupSignals.length) return null;

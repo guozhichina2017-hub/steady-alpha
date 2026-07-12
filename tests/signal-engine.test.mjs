@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildDemoDataset, calculatePositionSize, detectMarketRegime, parseMarketCsv, scanSignals } from "../lib/signal-engine.mjs";
+import { buildDemoDataset, buildPositionPlan, calculatePositionSize, detectMarketRegime, parseMarketCsv, scanSignals } from "../lib/signal-engine.mjs";
 
 function trendBars(symbol = "600000.SH", count = 90) {
   const bars = [];
@@ -76,4 +76,14 @@ test("仓位计算同时受单笔风险和单股仓位上限约束", () => {
   assert.ok(result.amount <= 16000);
   assert.ok(result.riskBudget <= 1000);
   assert.equal(result.shares % 100, 0);
+});
+
+test("未触发卖出时仍为持仓生成透明的减仓线和退出线", () => {
+  const series = trendBars("600003.SH");
+  const plan = buildPositionPlan(series, { id: "p", symbol: "600003.SH", name: "测试股票", cost: 18, quantity: 100, entryDate: series.at(-8).date }, "neutral", "测试股票");
+  assert.equal(plan.status, "watching");
+  assert.equal(plan.direction, "hold");
+  assert.ok(plan.reducePrice > 0);
+  assert.ok(plan.exitPrice > 0);
+  assert.match(plan.action, /减仓/);
 });

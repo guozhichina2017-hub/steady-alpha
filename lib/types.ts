@@ -47,6 +47,12 @@ export interface Signal {
   metrics: Record<string, string | number>;
 }
 
+export interface PositionPlan extends Signal {
+  status: "triggered" | "watching";
+  reducePrice: number;
+  exitPrice: number;
+}
+
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
@@ -56,6 +62,19 @@ export interface ValidationResult {
 export interface StockDescriptor {
   symbol: string;
   name: string;
+}
+
+export interface MarketCandidate {
+  symbol: string;
+  name: string;
+  score: number;
+  ruleKey: string;
+  ruleName: string;
+  evidence: string[];
+  action: string;
+  triggerPrice: number;
+  invalidPrice: number;
+  dataAsOf: string;
 }
 
 export interface DataProvider {

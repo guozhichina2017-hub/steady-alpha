@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "40 8 * * 1-5"
 
 permissions:
   contents: read
@@ -26,7 +28,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-market.txt
       - run: npm ci
+      - name: Build validated public market snapshot
+        id: market
+        continue-on-error: true
+        run: |
+          python scripts/fetch_market_data.py
+          node scripts/build_market_snapshot.mjs
       - run: npm run build:pages
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
